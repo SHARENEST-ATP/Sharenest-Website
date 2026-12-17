@@ -1,18 +1,9 @@
-/* Sharenest — vanilla JS application (no build step, no Node.js) */
+/* ShareNest — vanilla JS application (no build step, no Node.js) */
 (function () {
   'use strict';
 
   var storageKey = 'sharenest_demo_v1';
-  var themeStorageKey = 'sharenest_color_theme_v1';
 
-  var themes = [
-    { id: 'white', name: 'Minimal White', mood: 'Clean & timeless', colors: ['#ffffff', '#f5f7fa', '#344054'] },
-    { id: 'blue', name: 'Ocean Blue', mood: 'Calm & trustworthy', colors: ['#2563eb', '#dbeafe', '#0f2855'] },
-    { id: 'orange', name: 'Sunset Orange', mood: 'Warm & welcoming', colors: ['#c25119', '#fff0df', '#78350f'] },
-    { id: 'purple', name: 'Orchid Purple', mood: 'Creative & modern', colors: ['#7c3aed', '#f0e7ff', '#38166e'] },
-    { id: 'green', name: 'Forest Green', mood: 'Friendly & grounded', colors: ['#277b56', '#e7f5ec', '#174c34'] },
-    { id: 'midnight', name: 'Midnight', mood: 'Bold & focused', colors: ['#111b30', '#26365a', '#a2b8ff'] }
-  ];
 
   var nav = [
     { id: 'home', label: 'Overview', icon: 'home' },
@@ -66,13 +57,6 @@
   function readSaved() {
     try { return JSON.parse(localStorage.getItem(storageKey)); } catch (e) { return null; }
   }
-  function getSavedTheme() {
-    try {
-      var id = localStorage.getItem(themeStorageKey);
-      for (var i = 0; i < themes.length; i++) if (themes[i].id === id) return id;
-      return 'green';
-    } catch (e) { return 'green'; }
-  }
   function esc(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -86,8 +70,14 @@
 
   var saved = readSaved();
   var state = {
-    theme: getSavedTheme(),
-    themeMenuOpen: false,
+    session: null,
+    authReady: false,
+    authEmail: '',
+    authBusy: false,
+    authNotice: '',
+    authError: '',
+    emailSent: false,
+    demoBypass: false,
     requests: (saved && saved.requests) || seedRequests.slice(),
     loans: (saved && saved.loans) || seedLoans.slice(),
     page: 'home',
@@ -109,10 +99,6 @@
     try {
       localStorage.setItem(storageKey, JSON.stringify({ requests: state.requests, loans: state.loans }));
     } catch (e) {}
-  }
-  function applyTheme() {
-    document.documentElement.dataset.theme = state.theme;
-    try { localStorage.setItem(themeStorageKey, state.theme); } catch (e) {}
   }
   function setToast(msg) {
     state.toast = msg;
@@ -164,12 +150,179 @@
     return '<div class="cards-grid">' + list.map(function (r) { return requestCard(r, likable); }).join('') + '</div>';
   }
 
+  /* ---------- authentication ---------- */
+
+  function authConfigured() { return !!sharenestSupabase; }
+
+  function currentUser() {
+    return (state.session && state.session.user) || null;
+  }
+  function userName() {
+    var u = currentUser();
+    if (!u) return 'Guest';
+    var m = u.user_metadata || {};
+    return m.full_name || m.name || (u.email ? u.email.split('@')[0] : 'Member');
+  }
+  function userEmail() {
+    var u = currentUser();
+    return (u && u.email) || '';
+  }
+  function userInitials() {
+    var n = userName().trim();
+    var parts = n.split(/[\s._-]+/).filter(Boolean);
+    if (!parts.length) return 'SN';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+  function redirectTarget() {
+    return window.location.origin + window.location.pathname;
+  }
+
+  function signInWithGoogle() {
+    if (!authConfigured()) return;
+    state.authBusy = true; state.authError = ''; render();
+    sharenestSupabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: redirectTarget() }
+    }).then(function (res) {
+      if (res.error) {
+        state.authBusy = false;
+        state.authError = res.error.message;
+        render();
+      }
+      /* on success the browser navigates away to Google */
+    });
+  }
+
+  function sendMagicLink() {
+    if (!authConfigured()) return;
+    var email = (state.authEmail || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      state.authError = 'Enter a valid email address.';
+      render();
+      return;
+    }
+    state.authBusy = true; state.authError = ''; render();
+    sharenestSupabase.auth.signInWithOtp({
+      email: email,
+      options: { emailRedirectTo: redirectTarget() }
+    }).then(function (res) {
+      state.authBusy = false;
+      if (res.error) { state.authError = res.error.message; }
+      else { state.emailSent = true; }
+      render();
+    });
+  }
+
+  function signOut() {
+    state.demoBypass = false;
+    if (!authConfigured()) { state.session = null; render(); return; }
+    sharenestSupabase.auth.signOut().then(function () {
+      state.session = null;
+      state.emailSent = false;
+      state.authEmail = '';
+      render();
+    });
+  }
+
+  function initAuth() {
+    if (!authConfigured()) { state.authReady = true; render(); return; }
+    sharenestSupabase.auth.getSession().then(function (res) {
+      state.session = (res.data && res.data.session) || null;
+      state.authReady = true;
+      render();
+      if (state.session) loadFromSupabase();
+    });
+    sharenestSupabase.auth.onAuthStateChange(function (_event, session) {
+      var had = !!state.session;
+      state.session = session || null;
+      state.authReady = true;
+      if (session) { state.emailSent = false; state.authBusy = false; }
+      render();
+      if (session && !had) loadFromSupabase();
+    });
+  }
+
+  function authFeature(icon, title, copy) {
+    return '<li>' + ic(icon, 17) + '<div><b>' + esc(title) + '</b><span>' + esc(copy) + '</span></div></li>';
+  }
+
+  function authPage() {
+    var panel;
+
+    if (!state.authReady) {
+      panel = '<div class="auth-loading">' + ic('loader', 26, 'spin') + '<p>Checking your session…</p></div>';
+    } else if (!authConfigured()) {
+      var why = (typeof sharenestAuthProblem !== 'undefined' && sharenestAuthProblem === 'library')
+        ? ['Could not reach Supabase',
+           'The Supabase library did not load. Check your internet connection, then reload this page.']
+        : ['Supabase is not configured',
+           'Add your project URL and publishable key to config.js to turn on sign-in.'];
+      panel =
+        '<div class="auth-alert">' + ic('info', 18) +
+        '<div><b>' + esc(why[0]) + '</b><p>' + esc(why[1]) + '</p></div></div>' +
+        '<button class="btn btn-primary auth-btn" data-act="auth-demo">' + ic('arrow-right', 17) + ' Continue in demo mode</button>';
+    } else if (state.emailSent) {
+      panel =
+        '<div class="auth-sent">' + ic('mail', 30) +
+        '<h2>Check your inbox</h2>' +
+        '<p>We sent a sign-in link to <b>' + esc(state.authEmail) + '</b>. Open it on this device to continue.</p></div>' +
+        '<button class="auth-back" data-act="auth-reset">' + ic('arrow-left', 15) + ' Use a different email</button>';
+    } else {
+      panel =
+        '<button class="auth-google" data-act="auth-google"' + (state.authBusy ? ' disabled' : '') + '>' +
+        (state.authBusy ? ic('loader', 18, 'spin') : ic('user-round', 18)) +
+        ' Continue with Google</button>' +
+        '<div class="auth-divider"><span>or sign in with email</span></div>' +
+        '<form class="auth-form" id="auth-form">' +
+        '<label>Email address' +
+        '<input id="auth-email" name="email" type="email" autocomplete="email" required ' +
+        'placeholder="you@university.lk" value="' + esc(state.authEmail) + '"></label>' +
+        '<button type="submit" class="btn btn-primary auth-btn"' + (state.authBusy ? ' disabled' : '') + '>' +
+        (state.authBusy ? ic('loader', 17, 'spin') : ic('mail', 17)) + ' Email me a sign-in link</button>' +
+        '</form>' +
+        (state.authError ? '<p class="auth-error">' + ic('info', 15) + esc(state.authError) + '</p>' : '') +
+        '<p class="auth-fineprint">By continuing you agree to share your name and email with your ShareNest community.</p>';
+    }
+
+    return '<div class="auth-screen">' +
+      '<div class="auth-stars"></div>' +
+      '<section class="auth-card">' +
+      '<div class="auth-brand">' +
+      '<img src="logo-mark.png" alt="ShareNest" width="76" height="76"/>' +
+      '<div class="brand auth-wordmark"><div>Share<span>Nest</span>' +
+      '<small>NURTURING COMMUNITY</small></div></div>' +
+      '</div>' +
+      '<h1>Welcome back.</h1>' +
+      '<p class="auth-sub">Sign in to borrow what you need and share what you have, inside your verified community.</p>' +
+      panel +
+      '</section>' +
+      '<aside class="auth-aside">' +
+      '<div class="auth-kicker">' + ic('sparkles', 15) + ' THE POWER OF SHARING</div>' +
+      '<h2>Need something?<br><em>Your community has you.</em></h2>' +
+      '<ul class="auth-features">' +
+      authFeature('shield-check', 'Verified communities', 'Only approved members of your university or residence can see your requests.') +
+      authFeature('handshake', 'Request first', 'Post what you need instead of scrolling endless listings.') +
+      authFeature('check-circle-2', 'Borrow with confidence', 'Condition photos, agreed return dates and dispute support.') +
+      '</ul>' +
+      '</aside></div>';
+  }
+
+  function accountBlock() {
+    if (!currentUser()) return '';
+    return '<div class="account-row">' +
+      '<span class="account-avatar">' + esc(userInitials()) + '</span>' +
+      '<div class="account-id"><b>' + esc(userName()) + '</b><small>' + esc(userEmail()) + '</small></div>' +
+      '<button class="account-signout" data-act="sign-out" title="Sign out" aria-label="Sign out">' +
+      ic('log-out', 16) + '</button></div>';
+  }
+
   function sidebar() {
     var openCount = state.requests.filter(function (r) { return r.status === 'Open'; }).length;
     return '<aside class="sidebar ' + (state.mobile ? 'open' : '') + '">' +
       '<div class="brand"><div class="brand-icon">' +
-      '<img src="logo-mark.png" alt="Sharenest logo" width="37" height="37"/></div>' +
-      '<div>Share<span>nest</span><small>NURTURING COMMUNITY</small></div></div>' +
+      '<img src="logo-mark.png" alt="ShareNest logo" width="42" height="42"/></div>' +
+      '<div>Share<span>Nest</span><small>NURTURING COMMUNITY</small></div></div>' +
       '<div class="workspace-label">YOUR WORKSPACE</div>' +
       '<nav class="nav">' + nav.map(function (n) {
         return '<button class="nav-item ' + (state.page === n.id ? 'active' : '') + '" data-act="nav" data-id="' + n.id + '">' +
@@ -182,47 +335,36 @@
       '<div class="sidebar-tip">' + ic('sparkles', 18) + '<b>Sharing starts here</b>' +
       '<p>Something you need might already be in your community.</p>' +
       '<button data-act="create">Make a request ' + ic('arrow-right', 14) + '</button></div>' +
+      accountBlock() +
       '<button class="reset-btn" data-act="reset">' + ic('rotate-ccw', 14) + ' Reset demo data</button>' +
       '</div></aside>';
   }
 
-  function themePopover() {
-    return '<div class="theme-popover" id="sharenest-theme-menu">' +
-      '<div class="theme-popover-top"><div class="theme-eyebrow">' + ic('sparkles', 14) + ' PERSONALIZE SHARENEST</div>' +
-      '<h3>Find your color story</h3><p>Choose a palette and see the entire site change instantly.</p></div>' +
-      '<div class="theme-option-grid" role="radiogroup" aria-label="Website color theme">' +
-      themes.map(function (t) {
-        var on = state.theme === t.id;
-        return '<button type="button" role="radio" aria-checked="' + on + '" class="theme-option ' + (on ? 'chosen' : '') +
-          '" data-act="theme" data-id="' + t.id + '">' +
-          '<span class="theme-swatch" style="background:' + t.colors[1] + '">' +
-          '<span style="background:' + t.colors[0] + '"></span><span style="background:' + t.colors[2] + '"></span></span>' +
-          '<span class="theme-option-name">' + esc(t.name) + '</span>' +
-          '<span class="theme-option-mood">' + esc(t.mood) + '</span>' +
-          (on ? '<span class="theme-selected">' + ic('check', 12) + '</span>' : '') + '</button>';
-      }).join('') + '</div>' +
-      '<div class="theme-popover-foot">' + ic('check-circle-2', 15) + ' Your choice is saved on this device.</div></div>';
-  }
 
   function topbar() {
     var current = nav.filter(function (n) { return n.id === state.page; })[0];
-    var themeName = themes.filter(function (t) { return t.id === state.theme; })[0].name;
     return '<header class="topbar"><div class="top-left">' +
       '<button class="icon-button mobile-toggle" data-act="mobile-open" aria-label="Open menu">' + ic('menu', 22) + '</button>' +
       '<span class="breadcrumb">Community space</span><span class="slash">/</span><b>' + esc(current ? current.label : '') + '</b></div>' +
-      '<div class="top-actions"><div class="theme-control" id="theme-control">' +
-      '<button type="button" class="theme-trigger ' + (state.themeMenuOpen ? 'is-open' : '') + '" data-act="theme-menu" ' +
-      'aria-haspopup="true" aria-expanded="' + state.themeMenuOpen + '" aria-controls="sharenest-theme-menu" title="Change website colors">' +
-      ic('palette', 17) + '<span class="theme-trigger-label">' + esc(themeName) + '</span>' +
-      ic('chevron-down', 14, state.themeMenuOpen ? 'chevron-up' : '') + '</button>' +
-      (state.themeMenuOpen ? themePopover() : '') + '</div>' +
+      '<div class="top-actions">' +
       '<span class="verified-chip">' + ic('shield-check', 14) + ' Verified community</span>' +
       '<div class="notification-wrap"><button class="icon-button notify" data-act="alerts" aria-label="Notifications">' +
       ic('bell', 19) + '<i></i></button>' +
       (state.alerts ? '<div class="notifications"><b>Notifications</b>' +
-        '<p>Welcome to Sharenest! Your community is ready to share.</p>' +
+        '<p>Welcome to ShareNest! Your community is ready to share.</p>' +
         '<p>Tip: Post a request to find something you need.</p></div>' : '') + '</div>' +
-      '<div class="user-avatar">AN</div></div></header>';
+      '<div class="user-avatar" title="' + esc(userEmail() || 'Demo session') + '">' + esc(currentUser() ? userInitials() : 'SN') + '</div></div></header>';
+  }
+
+  function greeting() {
+    var h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+  function firstName() {
+    if (!currentUser()) return 'there';
+    return userName().split(/[\s._-]+/)[0];
   }
 
   function homePage() {
@@ -232,7 +374,7 @@
       ['03', 'Borrow with confidence', 'Agree on terms, collect and return with ease.']
     ];
     return '<section class="welcome"><div class="eyebrow"><span class="green-dot"></span> YOUR COMMUNITY, CONNECTED</div>' +
-      '<h1>Good morning, Alex <span class="wave">✳</span></h1>' +
+      '<h1>' + esc(greeting()) + ', ' + esc(firstName()) + ' <span class="wave">✳</span></h1>' +
       '<p>Borrow what you need. Share what you have. Make more possible, together.</p></section>' +
       '<section class="hero"><div class="hero-copy"><div class="hero-kicker">' + ic('sparkles', 15) + ' THE POWER OF SHARING</div>' +
       '<h2>Need something?<br><em>Your community has you.</em></h2>' +
@@ -253,7 +395,7 @@
       '<div class="section-head"><div><h3>Recently requested</h3><p>See what your community needs right now.</p></div>' +
       '<button class="text-link" data-act="nav" data-id="explore">View all requests ' + ic('arrow-right', 17) + '</button></div>' +
       cardsGrid(state.requests.slice(0, 3)) +
-      '<section class="bottom-panels"><div class="how-panel"><h3>How Sharenest works</h3>' +
+      '<section class="bottom-panels"><div class="how-panel"><h3>How ShareNest works</h3>' +
       '<p>Sharing made simple, safe and local.</p><div class="steps">' +
       steps.map(function (s) {
         return '<div class="step"><span>' + s[0] + '</span><div><b>' + esc(s[1]) + '</b><small>' + esc(s[2]) + '</small></div></div>';
@@ -412,6 +554,12 @@
   }
 
   function render() {
+    if (!state.session && !state.demoBypass) {
+      root.innerHTML = authPage();
+      var ae = document.getElementById('auth-email');
+      if (ae && state.authEmail) { ae.focus(); ae.setSelectionRange(ae.value.length, ae.value.length); }
+      return;
+    }
     var scrollEl = document.querySelector('.content');
     var scrollTop = scrollEl ? scrollEl.scrollTop : 0;
     root.innerHTML = '<div class="app-shell">' + sidebar() +
@@ -458,7 +606,7 @@
       id: Date.now(), title: f.title, category: f.category, description: f.description,
       duration: f.duration, date: f.date || 'Flexible', location: f.location, fee: f.fee, group: f.group,
       emoji: emojiByCategory[f.category] || '📦',
-      community: 'University of Colombo', by: 'You', avatar: 'YO', color: '#d7efe5',
+      community: 'University of Colombo', by: 'You', avatar: currentUser() ? userInitials() : 'YO', color: '#cfe1f8',
       status: 'Open', offers: 0, created: 'Just now'
     };
     state.requests.unshift(r);
@@ -485,7 +633,7 @@
     if (!sharenestSupabase) return;
     sharenestSupabase.from('requests').select('*').order('created_at', { ascending: false })
       .then(function (res) {
-        if (res.error) { console.warn('Sharenest: could not load from Supabase, showing local demo data instead.', res.error.message); return; }
+        if (res.error) { console.warn('ShareNest: could not load from Supabase, showing local demo data instead.', res.error.message); return; }
         if (res.data && res.data.length) {
           state.requests = res.data.map(rowToRequest);
           persist();
@@ -500,14 +648,16 @@
     var act = el.getAttribute('data-act');
     var id = el.getAttribute('data-id');
 
+    if (act === 'auth-google') { signInWithGoogle(); return; }
+    if (act === 'auth-demo') { state.demoBypass = true; render(); return; }
+    if (act === 'auth-reset') { state.emailSent = false; state.authError = ''; render(); return; }
+    if (act === 'sign-out') { signOut(); return; }
     if (act === 'nav') { setView(id); return; }
     if (act === 'create') { state.modal = 'create'; state.mobile = false; render(); return; }
     if (act === 'close') { captureForm(); state.modal = null; render(); return; }
     if (act === 'mobile-open') { state.mobile = true; render(); return; }
     if (act === 'mobile-close') { state.mobile = false; render(); return; }
     if (act === 'alerts') { state.alerts = !state.alerts; render(); return; }
-    if (act === 'theme-menu') { state.themeMenuOpen = !state.themeMenuOpen; render(); return; }
-    if (act === 'theme') { state.theme = id; state.themeMenuOpen = false; applyTheme(); render(); return; }
     if (act === 'reset') {
       state.requests = seedRequests.slice();
       state.loans = seedLoans.slice();
@@ -573,6 +723,7 @@
 
   document.addEventListener('submit', function (e) {
     if (e.target && e.target.id === 'request-form') submitRequest(e);
+    if (e.target && e.target.id === 'auth-form') { e.preventDefault(); sendMagicLink(); }
   });
 
   document.addEventListener('input', function (e) {
@@ -580,13 +731,10 @@
       state.search = e.target.value;
       renderResults();
     }
+    if (e.target && e.target.id === 'auth-email') { state.authEmail = e.target.value; }
   });
 
   document.addEventListener('pointerdown', function (e) {
-    if (state.themeMenuOpen) {
-      var ctrl = document.getElementById('theme-control');
-      if (ctrl && !ctrl.contains(e.target)) { state.themeMenuOpen = false; render(); return; }
-    }
     if (state.modal) {
       var bd = document.getElementById('modal-backdrop');
       if (bd && e.target === bd) { captureForm(); state.modal = null; render(); }
@@ -595,12 +743,10 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    if (state.themeMenuOpen) { state.themeMenuOpen = false; render(); return; }
     if (state.modal) { captureForm(); state.modal = null; render(); }
   });
 
-  applyTheme();
   persist();
   render();
-  loadFromSupabase();
+  initAuth();
 })();

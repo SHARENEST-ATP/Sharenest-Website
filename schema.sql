@@ -1,4 +1,4 @@
--- Sharenest — Supabase schema
+-- ShareNest — Supabase schema
 -- Run this in: Supabase Dashboard > SQL Editor > New query > Run
 
 create table if not exists public.requests (
@@ -42,10 +42,10 @@ create policy "Public can create requests"
 insert into public.requests
   (title, category, description, duration, date_label, location, fee, group_name, emoji, community, created_by, avatar, color, status, offers)
 values
-  ('Scientific calculator (Casio fx-991)', 'Study essentials', 'Need one for my statistics exam. Will take great care of it!', '2 days', 'Tomorrow', 'Main library', 'Free preferred', 'Faculty of Science', '🧮', 'University of Colombo', 'Nethmi P.', 'NP', '#e7d9fd', 'Open', 2),
-  ('DSLR camera for a short film', 'Electronics', 'Working on a student short film this weekend. Any beginner-friendly DSLR would help.', '3 days', 'Oct 29', 'Arts building', 'Up to Rs. 1,500', 'Media Society', '📷', 'University of Colombo', 'Kasun D.', 'KD', '#d8ecff', 'Open', 1),
-  ('Badminton racket', 'Sports & outdoors', 'Looking for an extra racket for practice this Friday.', '1 day', 'Friday', 'Sports complex', 'Free', 'Sports Club', '🏸', 'University of Colombo', 'Amaya S.', 'AS', '#ffe8d5', 'Open', 0),
-  ('Introduction to Algorithms textbook', 'Books & learning', 'Would love to borrow the CLRS textbook to prepare for my assignment.', '1 week', 'This week', 'Computer lab', 'Free preferred', 'Computing Students', '📚', 'University of Colombo', 'Ravindu M.', 'RM', '#d9f1e4', 'Open', 3),
-  ('Portable projector', 'Electronics', 'Need a projector for a society presentation.', '1 day', 'Nov 2', 'Student centre', 'Up to Rs. 1,000', 'Student Societies', '📽️', 'University of Colombo', 'Dilini R.', 'DR', '#ffe1e9', 'Open', 0),
-  ('Basic tool kit', 'Tools & equipment', 'Small screwdriver set needed for a dorm repair.', '1 day', 'Today', 'Block A lobby', 'Free', 'Block A', '🧰', 'Campus Residences', 'Fathima I.', 'FI', '#e5e7ff', 'Open', 1)
+  ('Scientific calculator (Casio fx-991)', 'Study essentials', 'Need one for my statistics exam. Will take great care of it!', '2 days', 'Tomorrow', 'Main library', 'Free preferred', 'Faculty of Science', '🧮', 'University of Colombo', 'Nethmi P.', 'NP', '#dfe6fb', 'Open', 2),
+  ('DSLR camera for a short film', 'Electronics', 'Working on a student short film this weekend. Any beginner-friendly DSLR would help.', '3 days', 'Oct 29', 'Arts building', 'Up to Rs. 1,500', 'Media Society', '📷', 'University of Colombo', 'Kasun D.', 'KD', '#d6e8fb', 'Open', 1),
+  ('Badminton racket', 'Sports & outdoors', 'Looking for an extra racket for practice this Friday.', '1 day', 'Friday', 'Sports complex', 'Free', 'Sports Club', '🏸', 'University of Colombo', 'Amaya S.', 'AS', '#e4ecfd', 'Open', 0),
+  ('Introduction to Algorithms textbook', 'Books & learning', 'Would love to borrow the CLRS textbook to prepare for my assignment.', '1 week', 'This week', 'Computer lab', 'Free preferred', 'Computing Students', '📚', 'University of Colombo', 'Ravindu M.', 'RM', '#cfe1f8', 'Open', 3),
+  ('Portable projector', 'Electronics', 'Need a projector for a society presentation.', '1 day', 'Nov 2', 'Student centre', 'Up to Rs. 1,000', 'Student Societies', '📽️', 'University of Colombo', 'Dilini R.', 'DR', '#e9edfd', 'Open', 0),
+  ('Basic tool kit', 'Tools & equipment', 'Small screwdriver set needed for a dorm repair.', '1 day', 'Today', 'Block A lobby', 'Free', 'Block A', '🧰', 'Campus Residences', 'Fathima I.', 'FI', '#d9e4fa', 'Open', 1)
 on conflict do nothing;

@@ -1,12 +1,10 @@
-/* Sharenest — Supabase configuration
-   Fill these in from your Supabase dashboard:
-   Project Settings > API (or the "Connect" button on your project page).
+/* ShareNest — Supabase configuration
 
-   SHARENEST_SUPABASE_URL  -> "Project URL"
-   SHARENEST_SUPABASE_KEY  -> "anon" / "publishable" key
+   Project : Sharenest Community project
+   Key type: publishable (public). Safe to ship in client-side code —
+             Row Level Security on public.requests is what guards the data.
 
-   This is the PUBLIC key — it is safe to ship in client-side code.
-   Never put your service_role (secret) key here. */
+   NEVER put the secret / service_role key in this file. It bypasses RLS. */
 
-var SHARENEST_SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';
-var SHARENEST_SUPABASE_KEY = 'YOUR_SUPABASE_ANON_PUBLIC_KEY';
+var SHARENEST_SUPABASE_URL = 'https://fewarhemiznkrhvagrok.supabase.co';
+var SHARENEST_SUPABASE_KEY = 'sb_publishable_3Y57KoC5kcb-e52iPl1cVQ_5CL-xDxG';

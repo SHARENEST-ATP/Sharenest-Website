@@ -1,76 +1,161 @@
-# Sharenest — Community Borrowing Platform (static edition)
+# ShareNest — web prototype
 
-Same prototype, rebuilt as **plain HTML, CSS and JavaScript**. No React, no Vite, no Node.js, no build step.
+Static site. No build step, no Node.js, no npm. Open `index.html` or serve the
+folder and it runs.
 
-## Run
-
-Double-click `index.html`, or serve the folder:
-
-```bash
-python3 -m http.server 8080
 ```
-
-## Deploy to Cloudflare Pages
-
-Direct upload, or connect the repo with:
-
-- **Framework preset:** None
-- **Build command:** *(leave empty)*
-- **Build output directory:** `/` (repo root, or the folder holding `index.html`)
-
-Works the same on Netlify, GitHub Pages, S3, nginx — anything that serves static files.
+python3 -m http.server 8000
+# → http://localhost:8000
+```
 
 ## Files
 
-```text
-index.html    # markup shell, loads the three scripts
-styles.css    # original responsive layout (unchanged)
-themes.css    # six themes + color picker styles (unchanged)
-icons.js      # inlined Lucide icon paths + ic() helper (replaces lucide-react)
-data.js       # demo requests, categories, loans
-app.js        # all UI and interactions (replaces main.jsx)
-logo-mark.png # Sharenest emblem, used in the sidebar brand lockup
-logo.png      # full Sharenest lockup (emblem + wordmark), used for og:image
-favicon.png   # 256x256 favicon / apple-touch-icon
+| File | What it does |
+|---|---|
+| `index.html` | Page shell, fonts, script order |
+| `themes.css` | **The brand palette** — Moonlight Blue tokens, single source of truth |
+| `styles.css` | Full interface styling, reads only from the tokens above |
+| `app.js` | Views, state, interactions (vanilla JS) |
+| `icons.js` | Inline SVG icon set |
+| `data.js` | Local demo requests + loans (fallback when Supabase is not configured) |
+| `config.js` | **Your Supabase URL + anon key go here** |
+| `supabaseClient.js` | Creates the client, falls back to demo data safely |
+| `schema.sql` | Table, RLS policies and seed rows for Supabase |
+| `logo.png`, `logo-mark.png`, `favicon.png` | Brand assets (transparent PNG) |
+
+## Branding
+
+Product name is **ShareNest**. Tagline: *Nurturing community*.
+
+One theme only — **Moonlight Blue**, sampled from the ShareNest reference sky:
+
+| Token | Value | Used for |
+|---|---|---|
+| `--night-900` | `#01032a` | Deep night, hero top |
+| `--night-500` | `#0b1f72` | Hero mid, dark panels |
+| `--royal-400` | `#1144b9` | `--primary` — buttons, links, active nav |
+| `--royal-500` | `#0d34a4` | `--primary-hover` |
+| `--azure-300` | `#3b98e5` | Focus ring, accents, glow |
+| `--moon-200` | `#89bae5` | Hero highlight text |
+
+To rebrand, edit `themes.css` only. Nothing else hard-codes a colour.
+
+Type: **Fraunces** (italic serif) for display headings, **Plus Jakarta Sans**
+for UI text.
+
+## Connecting Supabase
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query** → paste all of `schema.sql` → **Run**.
+3. **Project Settings → API** and copy:
+   - *Project URL*
+   - *anon / publishable* key
+4. Paste both into `config.js`:
+
+```js
+var SHARENEST_SUPABASE_URL = 'https://xxxxxxxxxxxx.supabase.co';
+var SHARENEST_SUPABASE_KEY = 'eyJhbGciOi...';
 ```
 
-## What changed from the React version
+5. Reload the page. Requests now read from and write to Postgres. Open the
+   browser console — a warning there means it fell back to demo data.
 
-- `main.jsx` → `app.js`: component functions return HTML strings; a `state` object plus `render()` replaces `useState`/`useMemo`; `document` click/input/submit delegation replaces JSX handlers.
-- `lucide-react` → `icons.js`: the 28 icons used are inlined as SVG path data, rendered by `ic(name, size, class, extra)`.
-- ES module `import`/`export` → plain `<script>` globals, so `file://` works too.
-- Typing in search re-renders only the results block, so the field keeps focus.
-- `package.json`, `package-lock.json` and the Vite toolchain are gone.
+Use the **anon** key only. The `service_role` key must never ship in
+client-side code.
 
-Behaviour, markup classes, themes and `localStorage` keys (`sharenest_demo_v1`, `sharenest_color_theme_v1`) are identical, so existing saved themes and demo data carry over.
+### Before going live
 
-## Prototype boundaries
+`schema.sql` ships with open demo policies (anyone can read and insert). Once
+Supabase Auth is added, replace them with policies scoped to the signed-in user
+and their verified community:
 
-Unchanged: invented demo profiles, browser `localStorage` only. No real authentication, verification, messaging, payments, notifications, uploads, database or API. The admin panel is illustrative. Member and borrowing counts are fictional. `localStorage` is not secure storage.
+```sql
+drop policy "Public can create requests" on public.requests;
 
-## Supabase backend (connected)
+create policy "Members can create own requests"
+  on public.requests for insert to authenticated
+  with check (auth.uid() = user_id);
+```
 
-This site now reads and writes the "requests" board from Supabase instead of only `localStorage`.
+That needs a `user_id uuid references auth.users` column on `requests`, plus a
+`community_memberships` table to scope reads per community.
 
-**Setup:**
+## Sign-in gate
 
-1. In your Supabase project, open **SQL Editor > New query**, paste the contents of `schema.sql`, and run it. This creates the `requests` table, demo RLS policies, and seeds the same 6 demo rows.
-2. Open **Project Settings > API** (or the **Connect** button) and copy your **Project URL** and **anon / publishable key**.
-3. Paste them into `config.js`:
-   ```js
-   var SHARENEST_SUPABASE_URL = 'https://xxxxx.supabase.co';
-   var SHARENEST_SUPABASE_KEY = 'eyJ...';
-   ```
-4. Open `index.html` (or redeploy to Cloudflare Pages). On load, the app fetches requests from Supabase; if `config.js` is still left as placeholders or the fetch fails, it quietly falls back to the local demo data, so the site never breaks.
+The app is behind a login screen. No session → `authPage()` renders instead of
+the app shell. Two ways in:
 
-**How it works:**
+- **Continue with Google** — Supabase OAuth, needs dashboard setup (below).
+- **Email me a sign-in link** — magic link, works as soon as the project
+  exists, no extra setup.
 
-- `supabaseClient.js` creates `window.sharenestSupabase` from `config.js`, using the Supabase CDN bundle (no npm/build step needed).
-- `loadFromSupabase()` (in `app.js`) runs once on startup and replaces the local demo requests with live rows from the `requests` table, mapped back into the same shape the UI already expects.
-- `submitRequest()` still updates the UI instantly (optimistic update), then inserts the new row into Supabase in the background and reconciles the real database `id`.
-- The current RLS policies in `schema.sql` are intentionally open (anyone can read/insert) to match this prototype's "no real auth yet" state. **Before this goes near real users**, add Supabase Auth and tighten the policies so inserts/updates are scoped to an authenticated `user_id`.
-- Loans, likes, themes, and the admin panel are still local-only — `schema.sql` only covers the requests board. Extend the same pattern (a table + a couple of `sharenestSupabase.from(...)` calls) for those when you're ready.
+Signed in, the sidebar shows the account row with a sign-out button, the topbar
+avatar shows their initials, and the dashboard greets them by first name.
 
-## Adding a backend later
+If `config.js` still has placeholders, or the Supabase CDN can't load, the
+screen says so and offers **Continue in demo mode** so the prototype still runs
+offline.
 
-Static hosting still works — call an API from `app.js` with `fetch`. On Cloudflare, Pages Functions (`/functions`) or a Worker gives you server-side code without a Node.js server. Verify membership and authorization on every server request; never trust a community ID sent by the frontend.
+### 1. URL configuration (required for both methods)
+
+**Authentication → URL Configuration**
+
+- *Site URL* — where the app really lives, e.g. `https://sharenest.lk`
+- *Redirect URLs* — add every origin you open the app from:
+
+```
+http://localhost:8000
+http://localhost:8000/**
+https://sharenest.lk/**
+https://sharenest-atp.github.io/**
+```
+
+Miss this and Google sends the user back to the wrong place, or the magic link
+reports `redirect_to is not allowed`.
+
+### 2. Google provider
+
+Supabase needs a Google OAuth client, created in Google Cloud:
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → **APIs &
+   Services → Credentials → Create credentials → OAuth client ID**
+2. Type: **Web application**
+3. *Authorised JavaScript origins*: `http://localhost:8000`,
+   `https://sharenest.lk`
+4. *Authorised redirect URI* — exactly this:
+
+```
+https://fewarhemiznkrhvagrok.supabase.co/auth/v1/callback
+```
+
+5. Copy the **Client ID** and **Client secret**
+6. Supabase → **Authentication → Sign In / Providers → Google** → enable, paste
+   both, **Save**
+
+You may also have to fill the OAuth consent screen first. While it is in
+*Testing*, only accounts listed under *Test users* can sign in.
+
+### 3. Email magic link
+
+On by default. No setup. Supabase's built-in SMTP is **rate limited to a few
+messages per hour** — fine for the viva, not for a class demo with 30 people.
+For real volume, add your own SMTP under **Project Settings → Authentication →
+SMTP Settings**.
+
+### Linking requests to accounts (optional, later)
+
+Right now `requests.created_by` is free text and anyone can insert. To tie rows
+to real accounts:
+
+```sql
+alter table public.requests
+  add column if not exists user_id uuid references auth.users(id);
+
+drop policy "Public can create requests" on public.requests;
+
+create policy "Members can create own requests"
+  on public.requests for insert to authenticated
+  with check (auth.uid() = user_id);
+```
+
+Then send `user_id: session.user.id` in `requestToRow()` in `app.js`.
